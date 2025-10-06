@@ -1,6 +1,6 @@
-package org.example.bigfilewatcher.model;
+package de.schrebergartensolutions.bigfilewatcher.model;
 
-import org.example.bigfilewatcher.util.FileSystemUtils;
+import de.schrebergartensolutions.bigfilewatcher.util.FileSystemUtils;
 
 import java.nio.file.Path;
 

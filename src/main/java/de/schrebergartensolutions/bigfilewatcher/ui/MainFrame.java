@@ -1,7 +1,7 @@
-package org.example.bigfilewatcher.ui;
+package de.schrebergartensolutions.bigfilewatcher.ui;
 
-import org.example.bigfilewatcher.model.DirectoryNode;
-import org.example.bigfilewatcher.model.FileListEntry;
+import de.schrebergartensolutions.bigfilewatcher.model.DirectoryNode;
+import de.schrebergartensolutions.bigfilewatcher.model.FileListEntry;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;

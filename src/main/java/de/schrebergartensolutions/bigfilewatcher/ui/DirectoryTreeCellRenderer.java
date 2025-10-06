@@ -1,6 +1,6 @@
-package org.example.bigfilewatcher.ui;
+package de.schrebergartensolutions.bigfilewatcher.ui;
 
-import org.example.bigfilewatcher.model.DirectoryNode;
+import de.schrebergartensolutions.bigfilewatcher.model.DirectoryNode;
 
 import javax.swing.JTree;
 import javax.swing.tree.DefaultTreeCellRenderer;

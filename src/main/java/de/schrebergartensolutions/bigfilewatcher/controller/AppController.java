@@ -1,15 +1,15 @@
-package org.example.bigfilewatcher.controller;
+package de.schrebergartensolutions.bigfilewatcher.controller;
 
-import org.example.bigfilewatcher.model.DirectoryNode;
-import org.example.bigfilewatcher.model.FileListEntry;
-import org.example.bigfilewatcher.model.ScanTask;
-import org.example.bigfilewatcher.model.SizeTotals;
-import org.example.bigfilewatcher.service.DirectoryScanListener;
-import org.example.bigfilewatcher.service.DirectoryScanner;
-import org.example.bigfilewatcher.service.FileLoaderService;
-import org.example.bigfilewatcher.service.FileOpenerService;
-import org.example.bigfilewatcher.ui.MainFrame;
-import org.example.bigfilewatcher.util.FileSystemUtils;
+import de.schrebergartensolutions.bigfilewatcher.model.DirectoryNode;
+import de.schrebergartensolutions.bigfilewatcher.model.FileListEntry;
+import de.schrebergartensolutions.bigfilewatcher.model.ScanTask;
+import de.schrebergartensolutions.bigfilewatcher.model.SizeTotals;
+import de.schrebergartensolutions.bigfilewatcher.service.DirectoryScanListener;
+import de.schrebergartensolutions.bigfilewatcher.service.DirectoryScanner;
+import de.schrebergartensolutions.bigfilewatcher.service.FileLoaderService;
+import de.schrebergartensolutions.bigfilewatcher.service.FileOpenerService;
+import de.schrebergartensolutions.bigfilewatcher.ui.MainFrame;
+import de.schrebergartensolutions.bigfilewatcher.util.FileSystemUtils;
 
 import javax.swing.DefaultListModel;
 import javax.swing.SwingUtilities;

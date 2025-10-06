@@ -1,4 +1,4 @@
-package org.example.bigfilewatcher.util;
+package de.schrebergartensolutions.bigfilewatcher.util;
 
 import java.nio.file.Path;
 import java.util.concurrent.ConcurrentHashMap;

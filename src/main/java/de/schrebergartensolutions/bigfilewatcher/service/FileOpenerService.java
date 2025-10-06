@@ -1,4 +1,4 @@
-package org.example.bigfilewatcher.service;
+package de.schrebergartensolutions.bigfilewatcher.service;
 
 import java.awt.Desktop;
 import java.nio.file.Files;

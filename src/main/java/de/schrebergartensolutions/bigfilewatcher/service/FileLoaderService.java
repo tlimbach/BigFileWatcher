@@ -1,7 +1,7 @@
-package org.example.bigfilewatcher.service;
+package de.schrebergartensolutions.bigfilewatcher.service;
 
-import org.example.bigfilewatcher.model.FileListEntry;
-import org.example.bigfilewatcher.util.FileSystemUtils;
+import de.schrebergartensolutions.bigfilewatcher.model.FileListEntry;
+import de.schrebergartensolutions.bigfilewatcher.util.FileSystemUtils;
 
 import java.nio.file.Path;
 import java.util.List;

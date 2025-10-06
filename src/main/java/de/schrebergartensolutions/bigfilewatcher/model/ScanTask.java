@@ -1,4 +1,4 @@
-package org.example.bigfilewatcher.model;
+package de.schrebergartensolutions.bigfilewatcher.model;
 
 import java.nio.file.Path;
 

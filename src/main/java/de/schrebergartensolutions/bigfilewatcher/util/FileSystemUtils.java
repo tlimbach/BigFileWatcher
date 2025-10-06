@@ -1,6 +1,6 @@
-package org.example.bigfilewatcher.util;
+package de.schrebergartensolutions.bigfilewatcher.util;
 
-import org.example.bigfilewatcher.model.FileListEntry;
+import de.schrebergartensolutions.bigfilewatcher.model.FileListEntry;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;

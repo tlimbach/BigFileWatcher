@@ -1,10 +1,10 @@
-package org.example.bigfilewatcher.service;
+package de.schrebergartensolutions.bigfilewatcher.service;
 
-import org.example.bigfilewatcher.model.DirectoryNode;
-import org.example.bigfilewatcher.model.ScanTask;
-import org.example.bigfilewatcher.model.SizeTotals;
-import org.example.bigfilewatcher.util.BoundedKeyRegistry;
-import org.example.bigfilewatcher.util.FileSystemUtils;
+import de.schrebergartensolutions.bigfilewatcher.model.DirectoryNode;
+import de.schrebergartensolutions.bigfilewatcher.model.ScanTask;
+import de.schrebergartensolutions.bigfilewatcher.model.SizeTotals;
+import de.schrebergartensolutions.bigfilewatcher.util.BoundedKeyRegistry;
+import de.schrebergartensolutions.bigfilewatcher.util.FileSystemUtils;
 
 import java.nio.file.Files;
 import java.nio.file.LinkOption;

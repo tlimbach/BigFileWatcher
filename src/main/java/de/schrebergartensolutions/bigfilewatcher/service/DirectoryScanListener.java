@@ -1,7 +1,7 @@
-package org.example.bigfilewatcher.service;
+package de.schrebergartensolutions.bigfilewatcher.service;
 
-import org.example.bigfilewatcher.model.DirectoryNode;
-import org.example.bigfilewatcher.model.SizeTotals;
+import de.schrebergartensolutions.bigfilewatcher.model.DirectoryNode;
+import de.schrebergartensolutions.bigfilewatcher.model.SizeTotals;
 
 import java.nio.file.Path;
 

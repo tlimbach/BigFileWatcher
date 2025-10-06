@@ -1,6 +1,6 @@
-package org.example.bigfilewatcher;
+package de.schrebergartensolutions.bigfilewatcher;
 
-import org.example.bigfilewatcher.controller.AppController;
+import de.schrebergartensolutions.bigfilewatcher.controller.AppController;
 
 import javax.swing.SwingUtilities;
 
