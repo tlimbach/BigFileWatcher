@@ -7,8 +7,10 @@ import javax.swing.JFrame;
 import javax.swing.JList;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JTree;
+import javax.swing.JMenuItem;
 import javax.swing.SwingUtilities;
 import javax.swing.event.TreeSelectionEvent;
 import javax.swing.event.TreeSelectionListener;
@@ -19,6 +21,7 @@ import javax.swing.tree.DefaultTreeCellRenderer;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.Color;
+import java.awt.Desktop;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -33,6 +36,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 
 /**
  * Swing application that visualizes the directory hierarchy alongside file sizes.
@@ -49,6 +54,8 @@ public class BigFileWatcherApp {
     private DefaultListModel<FileListEntry> fileListModel;
     private JList<FileListEntry> fileList;
     private JLabel statusLabel;
+    private JPopupMenu treePopupMenu;
+    private JMenuItem openInFinderItem;
     private final BoundedKeyRegistry visitedDirectoryKeys = new BoundedKeyRegistry(200_000);
 
     public static void main(String[] args) {
@@ -92,6 +99,61 @@ public class BigFileWatcherApp {
                 handleSelectionChange(e);
             }
         });
+
+        installTreeContextMenu();
+    }
+
+    private void installTreeContextMenu() {
+        treePopupMenu = new JPopupMenu();
+        openInFinderItem = new JMenuItem("Im Finder öffnen");
+        openInFinderItem.addActionListener(e -> {
+            DirectoryNode selected = getSelectedDirectoryNode();
+            if (selected != null && selected.getDirectoryPath() != null) {
+                openInFinder(selected);
+            }
+        });
+        treePopupMenu.add(openInFinderItem);
+
+        directoryTree.addMouseListener(new MouseAdapter() {
+            private void maybeShowPopup(MouseEvent event) {
+                if (!event.isPopupTrigger()) {
+                    return;
+                }
+                TreePath path = directoryTree.getPathForLocation(event.getX(), event.getY());
+                if (path == null) {
+                    return;
+                }
+                directoryTree.setSelectionPath(path);
+                DirectoryNode node = getDirectoryNode(path);
+                openInFinderItem.setEnabled(node != null && node.getDirectoryPath() != null);
+                treePopupMenu.show(directoryTree, event.getX(), event.getY());
+            }
+
+            @Override
+            public void mousePressed(MouseEvent event) {
+                maybeShowPopup(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                maybeShowPopup(event);
+            }
+        });
+    }
+
+    private DirectoryNode getSelectedDirectoryNode() {
+        return getDirectoryNode(directoryTree.getSelectionPath());
+    }
+
+    private DirectoryNode getDirectoryNode(TreePath path) {
+        if (path == null) {
+            return null;
+        }
+        Object component = path.getLastPathComponent();
+        if (component instanceof DirectoryNode directoryNode) {
+            return directoryNode;
+        }
+        return null;
     }
 
     private void buildFileList() {
@@ -100,6 +162,26 @@ public class BigFileWatcherApp {
         DefaultListCellRenderer renderer = new DefaultListCellRenderer();
         fileList.setCellRenderer((list, value, index, isSelected, cellHasFocus) ->
                 renderer.getListCellRendererComponent(list, value.asDisplayString(), index, isSelected, cellHasFocus));
+        fileList.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() != 2) {
+                    return;
+                }
+                if (!SwingUtilities.isLeftMouseButton(event)) {
+                    return;
+                }
+                int index = fileList.locationToIndex(event.getPoint());
+                if (index < 0) {
+                    return;
+                }
+                fileList.setSelectedIndex(index);
+                FileListEntry entry = fileListModel.getElementAt(index);
+                if (entry != null && entry.isData()) {
+                    openFileEntry(entry);
+                }
+            }
+        });
     }
 
     private void buildLayout() {
@@ -161,30 +243,31 @@ public class BigFileWatcherApp {
         startLoaderThread(tasks);
     }
 
-    private void scanDirectory(DirectoryNode node, Path path, int depth) {
+    private boolean scanDirectory(DirectoryNode node, Path path, int depth) {
         if (!loaderRunning) {
-            return;
+            return false;
         }
         if (path == null) {
-            return;
+            return false;
         }
         if (!registerDirectory(path)) {
             handleDuplicate(node, path);
-            return;
+            return false;
         }
         if (FileSystemUtils.shouldSkip(path)) {
             handleDirectorySkip(node, path);
-            return;
+            return false;
         }
 
         long directLogicalBytes = 0L;
         long directAllocatedBytes = 0L;
+        boolean directLargeFlag = false;
         List<Path> subdirectories = new ArrayList<>();
 
         try (var stream = Files.newDirectoryStream(path)) {
             for (Path entry : stream) {
                 if (!loaderRunning) {
-                    return;
+                    return directLargeFlag;
                 }
                 if (Files.isSymbolicLink(entry)) {
                     continue;
@@ -198,6 +281,9 @@ public class BigFileWatcherApp {
                         FileSystemUtils.SizeInfo sizeInfo = FileSystemUtils.aggregateDirectorySize(entry);
                         directLogicalBytes += sizeInfo.logicalContribution();
                         directAllocatedBytes += sizeInfo.allocatedContribution();
+                        if (FileSystemUtils.isLargeWatchedFile(entry, sizeInfo.logicalContribution())) {
+                            directLargeFlag = true;
+                        }
                         continue;
                     }
                     subdirectories.add(entry);
@@ -206,16 +292,22 @@ public class BigFileWatcherApp {
                     FileSystemUtils.SizeInfo sizeInfo = FileSystemUtils.sizeInfo(entry);
                     directLogicalBytes += sizeInfo.logicalContribution();
                     directAllocatedBytes += sizeInfo.allocatedContribution();
+                    if (FileSystemUtils.isLargeWatchedFile(entry, sizeInfo.logicalContribution())) {
+                        directLargeFlag = true;
+                    }
                 }
             }
         } catch (Exception ex) {
             handleDirectoryError(node, ex);
-            return;
+            return false;
         }
 
         Collections.sort(subdirectories, Comparator.comparing(FileSystemUtils::formatDisplayName, String.CASE_INSENSITIVE_ORDER));
 
         applySizeUpdate(node, new SizeTotals(directLogicalBytes, directAllocatedBytes));
+        applyLargeFlagUpdate(node, directLargeFlag);
+
+        boolean hasLarge = directLargeFlag;
 
         for (Path subdir : subdirectories) {
             if (!loaderRunning) {
@@ -223,8 +315,13 @@ public class BigFileWatcherApp {
             }
             DirectoryNode childPlaceholder = DirectoryNode.loading(subdir);
             insertChildNode(node, childPlaceholder, depth);
-            scanDirectory(childPlaceholder, subdir, depth + 1);
+            boolean childHasLarge = scanDirectory(childPlaceholder, subdir, depth + 1);
+            if (childHasLarge) {
+                hasLarge = true;
+            }
         }
+
+        return hasLarge;
     }
 
     private void handleSelectionChange(TreeSelectionEvent event) {
@@ -296,6 +393,17 @@ public class BigFileWatcherApp {
         });
     }
 
+    private void applyLargeFlagUpdate(DirectoryNode node, boolean directLarge) {
+        SwingUtilities.invokeLater(() -> {
+            boolean changed = node.setDirectLargeFlag(directLarge);
+            if (changed) {
+                treeModel.nodeChanged(node);
+                propagateLargeFlagChange(node);
+                directoryTree.repaint();
+            }
+        });
+    }
+
     private void propagateSizeChange(DirectoryNode node, SizeTotals delta) {
         if (delta.isZero()) {
             return;
@@ -308,10 +416,29 @@ public class BigFileWatcherApp {
         }
     }
 
+    private void propagateLargeFlagChange(DirectoryNode node) {
+        DirectoryNode current = node.parentDirectory();
+        boolean repaintNeeded = false;
+        while (current != null) {
+            boolean changed = current.childLargeStateUpdated();
+            if (changed) {
+                treeModel.nodeChanged(current);
+                repaintNeeded = true;
+                current = current.parentDirectory();
+            } else {
+                break;
+            }
+        }
+        if (repaintNeeded) {
+            directoryTree.repaint();
+        }
+    }
+
     private void handleDirectoryError(DirectoryNode node, Exception ex) {
         SwingUtilities.invokeLater(() -> {
             node.markAsError(ex.getMessage());
             treeModel.nodeChanged(node);
+            propagateLargeFlagChange(node);
         });
     }
 
@@ -319,6 +446,7 @@ public class BigFileWatcherApp {
         SwingUtilities.invokeLater(() -> {
             node.markAsSkipped("Übersprungen: " + FileSystemUtils.formatDisplayName(path));
             treeModel.nodeChanged(node);
+            propagateLargeFlagChange(node);
         });
     }
 
@@ -326,6 +454,7 @@ public class BigFileWatcherApp {
         SwingUtilities.invokeLater(() -> {
             node.markAsSkipped("Duplikat: " + FileSystemUtils.formatDisplayName(path));
             treeModel.nodeChanged(node);
+            propagateLargeFlagChange(node);
         });
     }
 
@@ -335,6 +464,125 @@ public class BigFileWatcherApp {
         }
         String formatted = formatStatusPath(path);
         SwingUtilities.invokeLater(() -> statusLabel.setText("Letzte Datei: " + formatted));
+    }
+
+    private void openFileEntry(FileListEntry entry) {
+        Path file = entry.path();
+        if (file == null) {
+            return;
+        }
+
+        Thread opener = new Thread(() -> {
+            String formatted = formatStatusPath(file);
+            if (!Files.exists(file)) {
+                showStatusMessage("Datei nicht gefunden: " + formatted);
+                return;
+            }
+            try {
+                if (attemptDesktopOpen(file, formatted)) {
+                    return;
+                }
+            } catch (Exception ex) {
+                if (tryOpenWithPreview(file, formatted)) {
+                    return;
+                }
+                showStatusMessage("Fehler beim Öffnen: " + extractErrorMessage(ex));
+                return;
+            }
+            if (tryOpenWithPreview(file, formatted)) {
+                return;
+            }
+            showStatusMessage("Keine Anwendung zum Öffnen gefunden: " + formatted);
+        }, "bfw-open-file");
+        opener.setDaemon(true);
+        opener.start();
+    }
+
+    private boolean attemptDesktopOpen(Path path, String formatted) throws Exception {
+        if (!Desktop.isDesktopSupported()) {
+            return false;
+        }
+        Desktop desktop = Desktop.getDesktop();
+        if (!desktop.isSupported(Desktop.Action.OPEN)) {
+            return false;
+        }
+        showStatusMessage("Öffne Datei: " + formatted);
+        desktop.open(path.toFile());
+        return true;
+    }
+
+    private boolean tryOpenWithPreview(Path path, String formatted) {
+        if (!isMacOs()) {
+            return false;
+        }
+        try {
+            showStatusMessage("Öffne mit Vorschau: " + formatted);
+            new ProcessBuilder("open", "-a", "Preview", path.toString()).start();
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isMacOs() {
+        String os = System.getProperty("os.name");
+        if (os == null) {
+            return false;
+        }
+        return os.toLowerCase().contains("mac");
+    }
+
+    private String extractErrorMessage(Exception ex) {
+        if (ex == null) {
+            return "Unbekannter Fehler";
+        }
+        String message = ex.getMessage();
+        if (message == null || message.isBlank()) {
+            return ex.getClass().getSimpleName();
+        }
+        return message;
+    }
+
+    private void openInFinder(DirectoryNode node) {
+        Path directory = node.getDirectoryPath();
+        if (directory == null) {
+            return;
+        }
+
+        Thread opener = new Thread(() -> {
+            try {
+                if (!Desktop.isDesktopSupported()) {
+                    showStatusMessage("Finder ist auf diesem System nicht verfügbar.");
+                    return;
+                }
+                Desktop desktop = Desktop.getDesktop();
+                if (!desktop.isSupported(Desktop.Action.OPEN)) {
+                    showStatusMessage("Finder unterstützt das Öffnen nicht.");
+                    return;
+                }
+                if (!Files.exists(directory)) {
+                    showStatusMessage("Pfad nicht gefunden: " + formatStatusPath(directory));
+                    return;
+                }
+                showStatusMessage("Öffne im Finder: " + formatStatusPath(directory));
+                desktop.open(directory.toFile());
+            } catch (Exception ex) {
+                String message = ex.getMessage();
+                if (message == null || message.isBlank()) {
+                    message = ex.getClass().getSimpleName();
+                }
+                showStatusMessage("Fehler beim Öffnen: " + message);
+            }
+        }, "bfw-open-finder");
+        opener.setDaemon(true);
+        opener.start();
+    }
+
+    private void showStatusMessage(String message) {
+        if (message == null) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> statusLabel.setText(message));
     }
 
     private boolean registerDirectory(Path path) {
@@ -395,6 +643,8 @@ public class BigFileWatcherApp {
         private boolean sizeComputed;
         private String errorMessage;
         private String noticeMessage;
+        private boolean directLargeFile;
+        private boolean subtreeLargeFile;
 
         private DirectoryNode(Path directoryPath, boolean loading) {
             super(nameFor(directoryPath, loading));
@@ -445,12 +695,44 @@ public class BigFileWatcherApp {
             this.sizeComputed = true;
         }
 
+        boolean setDirectLargeFlag(boolean hasLarge) {
+            this.directLargeFile = hasLarge;
+            return refreshLargeFlag();
+        }
+
+        boolean childLargeStateUpdated() {
+            return refreshLargeFlag();
+        }
+
+        boolean hasLargeInSubtree() {
+            return subtreeLargeFile;
+        }
+
         DirectoryNode parentDirectory() {
             Object parent = getParent();
             if (parent instanceof DirectoryNode directoryNode) {
                 return directoryNode;
             }
             return null;
+        }
+
+        void clearLargeFlags() {
+            this.directLargeFile = false;
+            this.subtreeLargeFile = false;
+        }
+
+        private boolean refreshLargeFlag() {
+            boolean previous = this.subtreeLargeFile;
+            boolean hasChildLarge = false;
+            for (int i = 0; i < getChildCount(); i++) {
+                Object child = getChildAt(i);
+                if (child instanceof DirectoryNode directoryNode && directoryNode.hasLargeInSubtree()) {
+                    hasChildLarge = true;
+                    break;
+                }
+            }
+            this.subtreeLargeFile = this.directLargeFile || hasChildLarge;
+            return previous != this.subtreeLargeFile;
         }
 
         void markAsError(String message) {
@@ -462,6 +744,7 @@ public class BigFileWatcherApp {
             this.sizeComputed = true;
             this.loading = false;
             this.noticeMessage = null;
+            clearLargeFlags();
         }
 
         long getTotalBytes() {
@@ -477,25 +760,32 @@ public class BigFileWatcherApp {
             this.directAllocatedBytes = 0L;
             this.totalLogicalBytes = 0L;
             this.totalAllocatedBytes = 0L;
+            clearLargeFlags();
         }
 
         @Override
         public String toString() {
+            String label;
             if (loading) {
-                return (directoryPath == null ? "Verzeichnis" : FileSystemUtils.formatDisplayName(directoryPath)) + " (lädt...)";
+                label = (directoryPath == null ? "Verzeichnis" : FileSystemUtils.formatDisplayName(directoryPath)) + " (lädt...)";
+                return appendLargeMarker(label);
             }
             if (noticeMessage != null) {
-                return FileSystemUtils.formatDisplayName(directoryPath) + " (" + noticeMessage + ")";
+                label = FileSystemUtils.formatDisplayName(directoryPath) + " (" + noticeMessage + ")";
+                return appendLargeMarker(label);
             }
             if (errorMessage != null) {
-                return FileSystemUtils.formatDisplayName(directoryPath) + " (Fehler: " + errorMessage + ")";
+                label = FileSystemUtils.formatDisplayName(directoryPath) + " (Fehler: " + errorMessage + ")";
+                return appendLargeMarker(label);
             }
             if (!sizeComputed) {
-                return FileSystemUtils.formatDisplayName(directoryPath) + " (berechne...)";
+                label = FileSystemUtils.formatDisplayName(directoryPath) + " (berechne...)";
+                return appendLargeMarker(label);
             }
-            return FileSystemUtils.formatDisplayName(directoryPath) +
+            label = FileSystemUtils.formatDisplayName(directoryPath) +
                     " (Dateien: " + FileSystemUtils.formatSizePair(directAllocatedBytes, directLogicalBytes) +
                     ", inkl. Unterordner: " + FileSystemUtils.formatSizePair(totalAllocatedBytes, totalLogicalBytes) + ")";
+            return appendLargeMarker(label);
         }
 
         private static String nameFor(Path path, boolean loading) {
@@ -503,6 +793,13 @@ public class BigFileWatcherApp {
                 return loading ? "Verzeichnis (lädt...)" : "Verzeichnis";
             }
             return FileSystemUtils.formatDisplayName(path) + (loading ? " (lädt...)" : "");
+        }
+
+        private String appendLargeMarker(String label) {
+            if (hasLargeInSubtree()) {
+                return label + " *";
+            }
+            return label;
         }
     }
 
@@ -555,7 +852,7 @@ public class BigFileWatcherApp {
         }
     }
 
-    private record FileListEntry(String name, long allocatedBytes, long logicalBytes, EntryState state, String message) {
+    private record FileListEntry(String name, Path path, long allocatedBytes, long logicalBytes, EntryState state, String message) {
 
         enum EntryState {
             DATA,
@@ -565,15 +862,16 @@ public class BigFileWatcherApp {
         }
 
         static FileListEntry from(Path path, long allocated, long logical) {
-            return new FileListEntry(path.getFileName().toString(), allocated, logical, EntryState.DATA, null);
+            String displayName = path.getFileName() == null ? path.toString() : path.getFileName().toString();
+            return new FileListEntry(displayName, path, allocated, logical, EntryState.DATA, null);
         }
 
         static FileListEntry loading() {
-            return new FileListEntry("Lade Dateien...", 0L, 0L, EntryState.LOADING, null);
+            return new FileListEntry("Lade Dateien...", null, 0L, 0L, EntryState.LOADING, null);
         }
 
         static FileListEntry empty() {
-            return new FileListEntry("Keine Dateien", 0L, 0L, EntryState.EMPTY, null);
+            return new FileListEntry("Keine Dateien", null, 0L, 0L, EntryState.EMPTY, null);
         }
 
         static FileListEntry error(Exception ex) {
@@ -581,7 +879,7 @@ public class BigFileWatcherApp {
             if (message == null || message.isBlank()) {
                 message = ex.getClass().getSimpleName();
             }
-            return new FileListEntry("Fehler: " + message, 0L, 0L, EntryState.ERROR, message);
+            return new FileListEntry("Fehler: " + message, null, 0L, 0L, EntryState.ERROR, message);
         }
 
         String asDisplayString() {
@@ -589,6 +887,10 @@ public class BigFileWatcherApp {
                 case DATA -> name + " (" + FileSystemUtils.formatSizePair(allocatedBytes, logicalBytes) + ")";
                 case LOADING, EMPTY, ERROR -> name;
             };
+        }
+
+        boolean isData() {
+            return state == EntryState.DATA && path != null;
         }
     }
 
@@ -598,6 +900,25 @@ public class BigFileWatcherApp {
         private static final DecimalFormat GB_FORMAT = new DecimalFormat("#,##0.00 GB");
         private static final List<Path> EXCLUDED_DIRECTORIES = createExcludedDirectories();
         private static final BoundedKeyRegistry VISITED_FILE_KEYS = new BoundedKeyRegistry(400_000);
+        private static final long LARGE_FILE_THRESHOLD = 300L * 1024L * 1024L;
+        private static final Set<String> VIDEO_EXTENSIONS = Set.of(
+                "mp4",
+                "m4v",
+                "mov",
+                "mkv",
+                "avi",
+                "mpg",
+                "mpeg",
+                "wmv",
+                "flv",
+                "webm"
+        );
+        private static final Set<String> ARCHIVE_EXTENSIONS = Set.of(
+                "zip",
+                "zipx",
+                "rar",
+                "7z"
+        );
         private static final Set<String> PACKAGE_EXTENSIONS = Set.of(
                 "app",
                 "bundle",
@@ -713,6 +1034,20 @@ public class BigFileWatcherApp {
             return PACKAGE_EXTENSIONS.contains(extension);
         }
 
+        static boolean isLargeWatchedFile(Path path, long logicalBytes) {
+            if (logicalBytes < LARGE_FILE_THRESHOLD) {
+                return false;
+            }
+            String extension = fileExtension(path);
+            if (extension.isEmpty()) {
+                return false;
+            }
+            if (VIDEO_EXTENSIONS.contains(extension)) {
+                return true;
+            }
+            return ARCHIVE_EXTENSIONS.contains(extension);
+        }
+
         static SizeInfo aggregateDirectorySize(Path directory) {
             if (directory == null) {
                 return SizeInfo.zero();
@@ -815,6 +1150,22 @@ public class BigFileWatcherApp {
                 return formatSize(allocatedBytes);
             }
             return formatSize(allocatedBytes) + " belegt / " + formatSize(logicalBytes) + " logisch";
+        }
+
+        private static String fileExtension(Path path) {
+            if (path == null) {
+                return "";
+            }
+            Path fileName = path.getFileName();
+            if (fileName == null) {
+                return "";
+            }
+            String name = fileName.toString();
+            int dot = name.lastIndexOf('.');
+            if (dot < 0 || dot == name.length() - 1) {
+                return "";
+            }
+            return name.substring(dot + 1).toLowerCase();
         }
 
         private static List<Path> createExcludedDirectories() {
